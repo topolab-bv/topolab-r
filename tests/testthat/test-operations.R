@@ -162,6 +162,43 @@ test_that("addon-required errors surface as a typed condition (archive phrasing)
   expect_equal(err$addon, "archived-data")   # spaced, title-cased name normalises
 })
 
+test_that("the Advanced refusal is keyed on its code and names advanced", {
+  cl <- tl_client(api_key = "k", base_url = "https://api.topolab.nl", max_retries = 1)
+  bodies <- list(
+    list(code = "ADVANCED_REQUIRED", legacyCode = "HIGH_VALUE_DATA_REQUIRED",
+         message = "This pipeline reads Advanced columns"),
+    list(code = "ADVANCED_REQUIRED", message = "x"),
+    list(code = "HIGH_VALUE_DATA_REQUIRED", message = "x"),
+    list(code = 403, legacyCode = "HIGH_VALUE_DATA_REQUIRED", message = "x"),
+    list(code = 403, message = "This endpoint requires the high-value-data add-on"))
+  for (b in bodies) {
+    httr2::local_mocked_responses(function(req) {
+      httr2::response(status_code = 403,
+                      headers = list(`Content-Type` = "application/json"),
+                      body = charToRaw(jsonlite::toJSON(b, auto_unbox = TRUE)))
+    })
+    err <- tryCatch(tl_geojson(tl_dataset(cl, "nl-domino-poi")),
+                    topolab_addon_required_error = function(e) e)
+    expect_s3_class(err, "topolab_addon_required_error")
+    expect_equal(err$addon, "advanced")
+  }
+})
+
+test_that("ADDON_REQUIRED takes the add-on from details and ignores the message", {
+  cl <- tl_client(api_key = "k", base_url = "https://api.topolab.nl", max_retries = 1)
+  httr2::local_mocked_responses(function(req) {
+    httr2::response(status_code = 403,
+                    headers = list(`Content-Type` = "application/json"),
+                    body = charToRaw(jsonlite::toJSON(
+                      list(code = "ADDON_REQUIRED", message = "nothing useful here",
+                           details = list(addon = "api_access")), auto_unbox = TRUE)))
+  })
+  err <- tryCatch(tl_geojson(tl_dataset(cl, "nl-domino-poi")),
+                  topolab_addon_required_error = function(e) e)
+  expect_s3_class(err, "topolab_addon_required_error")
+  expect_equal(err$addon, "api-access")
+})
+
 test_that("a 403 without an add-on message is an access denial", {
   cl <- tl_client(api_key = "k", base_url = "https://api.topolab.nl", max_retries = 1)
   httr2::local_mocked_responses(

@@ -142,8 +142,9 @@ tryCatch(
 )
 ```
 
-`$addon` is the hyphenated add-on slug (`api-access`, `gis-access`,
-`archived-data`, `high-value-data`, `sql-access`). Every condition also carries
+`$addon` is the hyphenated add-on slug (`advanced`, `api-access`,
+`gis-access`, `archived-data`, `sql-access`). The Advanced refusal is read from
+the error's `code` (`ADVANCED_REQUIRED`), not from its message. Every condition also carries
 `$status` and `$request_id` — quote the request id when reporting a problem.
 Conditions built from a response also carry `$code` (a string such as
 `"SPENDING_LIMIT_EXCEEDED"` when the error has its own code, otherwise the

@@ -1,5 +1,11 @@
 # topolab (development version)
 
+* The Advanced refusal is recognised by the error envelope's `code`
+  (`ADVANCED_REQUIRED`, or the old `HIGH_VALUE_DATA_REQUIRED` in `code` or
+  `legacyCode`), not by message prose: it is a `topolab_addon_required_error`
+  with `$addon == "advanced"`. The old slug `high-value-data` is no longer
+  reported (a message that names it reads as `advanced`). The message match
+  stays only for the API-key guards' add-on 403, which carries no string code.
 * `tl_download()` writes the build's documents the link route names beside the
   file: `<path>.columns.json` and `<path>.notices/<name>`, fetched like the
   file, without the API key. A notice whose name is not a plain file name is

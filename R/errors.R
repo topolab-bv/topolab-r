@@ -22,7 +22,20 @@ topolab_error <- function(message, class, status = NULL, ..., call = NULL) {
   m <- regmatches(msg, regexec("requires the (.+?) add-?on", msg, ignore.case = TRUE))[[1]]
   if (length(m) < 2) return(NULL)
   slug <- tolower(gsub("[[:space:]]+", "-", trimws(m[2])))
-  if (!nzchar(slug)) NULL else slug
+  if (!nzchar(slug)) return(NULL)
+  # The old name of the Advanced tier is an alias, never reported.
+  if (identical(slug, "high-value-data")) "advanced" else slug
+}
+
+# The Advanced refusal is keyed on the envelope's `code`, never on its prose:
+# ADVANCED_REQUIRED, or the old HIGH_VALUE_DATA_REQUIRED (sent as `code` by
+# older engines and as `legacyCode` next to the new one). The API-key guards'
+# add-on 403 has the numeric code 403, so for those the message above is the
+# only signal.
+.tl_is_advanced_refusal <- function(body) {
+  advanced <- c("ADVANCED_REQUIRED", "HIGH_VALUE_DATA_REQUIRED")
+  is_one <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && x %in% advanced
+  is_one(body$code) || is_one(body$legacyCode)
 }
 
 # The envelope's `code`: a string such as "SPENDING_LIMIT_EXCEEDED" when the
@@ -91,7 +104,9 @@ abort_from_response <- function(resp) {
   status <- httr2::resp_status(resp)
   body <- tryCatch(httr2::resp_body_json(resp), error = function(e) list())
   msg <- body$message %||% body$error %||% "request failed"
-  addon <- if (status == 403) .tl_addon_slug(msg) else NULL
+  addon <- if (status == 403) {
+    if (.tl_is_advanced_refusal(body)) "advanced" else .tl_addon_slug(msg)
+  } else NULL
   cls <- switch(
     as.character(status),
     "401" = "topolab_authentication_error",

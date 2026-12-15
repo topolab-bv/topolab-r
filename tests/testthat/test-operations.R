@@ -184,6 +184,21 @@ test_that("the Advanced refusal is keyed on its code and names advanced", {
   }
 })
 
+test_that("ADDON_REQUIRED takes the add-on from details and ignores the message", {
+  cl <- tl_client(api_key = "k", base_url = "https://api.topolab.nl", max_retries = 1)
+  httr2::local_mocked_responses(function(req) {
+    httr2::response(status_code = 403,
+                    headers = list(`Content-Type` = "application/json"),
+                    body = charToRaw(jsonlite::toJSON(
+                      list(code = "ADDON_REQUIRED", message = "nothing useful here",
+                           details = list(addon = "api_access")), auto_unbox = TRUE)))
+  })
+  err <- tryCatch(tl_geojson(tl_dataset(cl, "nl-domino-poi")),
+                  topolab_addon_required_error = function(e) e)
+  expect_s3_class(err, "topolab_addon_required_error")
+  expect_equal(err$addon, "api-access")
+})
+
 test_that("a 403 without an add-on message is an access denial", {
   cl <- tl_client(api_key = "k", base_url = "https://api.topolab.nl", max_retries = 1)
   httr2::local_mocked_responses(

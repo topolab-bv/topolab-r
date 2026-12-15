@@ -21,9 +21,13 @@ topolab_error <- function(message, class, status = NULL, ..., call = NULL) {
   if (is.null(msg) || !is.character(msg) || length(msg) != 1L) return(NULL)
   m <- regmatches(msg, regexec("requires the (.+?) add-?on", msg, ignore.case = TRUE))[[1]]
   if (length(m) < 2) return(NULL)
-  slug <- tolower(gsub("[[:space:]]+", "-", trimws(m[2])))
-  if (!nzchar(slug)) return(NULL)
-  # The old name of the Advanced tier is an alias, never reported.
+  slug <- .tl_slug(m[2])
+  if (!nzchar(slug)) NULL else slug
+}
+
+# Normalise an add-on name to its slug: trim, lower-case, spaces to hyphens. The old name of the Advanced tier is an alias, never reported.
+.tl_slug <- function(x) {
+  slug <- tolower(gsub("[[:space:]]+", "-", trimws(x)))
   if (identical(slug, "high-value-data")) "advanced" else slug
 }
 
@@ -105,7 +109,17 @@ abort_from_response <- function(resp) {
   body <- tryCatch(httr2::resp_body_json(resp), error = function(e) list())
   msg <- body$message %||% body$error %||% "request failed"
   addon <- if (status == 403) {
-    if (.tl_is_advanced_refusal(body)) "advanced" else .tl_addon_slug(msg)
+    coded <- body$details$addon
+    if (.tl_is_advanced_refusal(body)) {
+      "advanced"
+    } else if (identical(body$code, "ADDON_REQUIRED") && is.character(coded) && length(coded) == 1L &&
+               nzchar(trimws(coded))) {
+      # The code is the contract; the message match is the fallback for older
+      # servers that send a plain 403.
+      .tl_slug(gsub("_", "-", coded, fixed = TRUE))
+    } else {
+      .tl_addon_slug(msg)
+    }
   } else NULL
   cls <- switch(
     as.character(status),

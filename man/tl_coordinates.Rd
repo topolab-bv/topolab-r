@@ -33,8 +33,8 @@ are numeric (WGS 84), or `NULL` for a record with no position; `geo_type` is
 columns (`row$city`); they vary per dataset and tier, and the dataset detail
 (`tl_metadata()`) describes them in `columns`. An empty value is `NULL` and
 a list (`tags`, `category_path`) stays a list. The advanced columns (such as
-`phone`, `email`, `website`, `hours`, `services`) are present only with the
-High-Value Data add-on for the dataset.
+`phone`, `email`, `website`, `hours`, `services`) are present only with
+Advanced columns for the dataset.
 
 The paging facts arrive in response headers rather than an envelope, and are
 attached to the result as attributes: `attr(x, "total")` (all rows in the

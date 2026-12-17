@@ -96,7 +96,7 @@ ds <- tl_dataset(tl, "nl-domino-poi")
 tl_metadata(ds)                                   # dataset metadata
 tl_sample(ds, format = "geojson")                 # free sample, no credits
 tl_geojson(ds)                                    # full dataset as GeoJSON
-tl_download(ds, "dominos.geojson")                # save an export to disk
+tl_download(ds, "dominos.geojson")                # save an export to disk (signed link)
 
 # Monthly archives
 tl_archives(ds)                                   # available months, newest first
@@ -116,6 +116,11 @@ tl_items_all(ds, page_size = 500)                 # auto-paginate everything
 
 as_sf(ds)                                         # materialize as an sf object
 ```
+
+`tl_download()` and `tl_archive()` fetch the file through a 10-minute signed
+link that is requested with your key and fetched without it. On a server
+without the link route they use the old routes, decided on every call. See
+[the guide](docs/guide.md#how-tl_download-and-tl_archive-fetch-a-file).
 
 ## Errors
 
@@ -138,8 +143,9 @@ tryCatch(
 )
 ```
 
-`$addon` is the hyphenated add-on slug (`api-access`, `gis-access`,
-`archived-data`, `high-value-data`, `sql-access`). Every condition also carries
+`$addon` is the hyphenated add-on slug (`advanced`, `api-access`,
+`gis-access`, `archived-data`, `sql-access`). The Advanced refusal is read from
+the error's `code` (`ADVANCED_REQUIRED`), not from its message. Every condition also carries
 `$status` and `$request_id` — quote the request id when reporting a problem.
 Conditions built from a response also carry `$code` (a string such as
 `"SPENDING_LIMIT_EXCEEDED"` when the error has its own code, otherwise the

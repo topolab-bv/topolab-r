@@ -2,8 +2,8 @@
 # (POST /v1/dataset/:table/exports).
 #
 # The link route answers 200 with a 10-minute signed URL, or 202 while the file
-# is being prepared. The SDK fetches the signed URL with a plain
-# httr2::request(url) that sends no API key. A server without the route (404,
+# is being prepared. The SDK fetches the link with the API key
+# only when it is on the API's own origin; another host gets no key. A server without the route (404,
 # or 405) gets today's call to the old route instead, decided on every call.
 # 402, 403 and 5xx are raised.
 #
@@ -139,7 +139,7 @@
 
 # --- ready ----------------------------------------------------------------------
 
-test_that("tl_download posts the link route and fetches the signed URL without the key", {
+test_that("tl_download posts the link route and fetches a foreign-host link without the key", {
   clock <- .dl_clock()
   srv <- .dl_server(stats::setNames(
     list(.dl_ready(), .dl_bytes(200, .dl_link_csv), .dl_bytes(200, .dl_old_csv)),
@@ -651,4 +651,126 @@ test_that("tl_archive writes the zip only: it holds the documents", {
 
   expect_equal(list.files(dir, all.files = TRUE, no.. = TRUE), "november.zip")
   expect_equal(srv$count(paste("GET", .doc_columns_path)), 0)
+})
+
+
+# --- links on the API's own origin carry the key ---------------------------------
+
+.dl_own_path <- paste0("/v1/dataset/", .dl_table, "/exports/file")
+.dl_own_url <- paste0("https://api.topolab.nl", .dl_own_path, "?format=csv&bundle=file&lid=tok123")
+.dl_own <- paste("GET", .dl_own_path)
+.dl_ready_at <- function(url, documents = NULL) {
+  body <- list(state = "ready", url = url, month = "2026-12", build = .dl_build)
+  if (!is.null(documents)) body$documents <- documents
+  .dl_json(200, body)
+}
+
+test_that("a link on the API origin is fetched with the key, query intact", {
+  .dl_clock()
+  srv <- .dl_server(stats::setNames(
+    list(.dl_ready_at(.dl_own_url), .dl_bytes(200, .dl_link_csv)), c(.dl_link, .dl_own)))
+  path <- withr::local_tempfile(fileext = ".csv")
+
+  tl_download(.dl_dataset(), path, format = "csv")
+
+  expect_equal(.dl_read(path), .dl_link_csv)
+  fetched <- srv$seen(.dl_own)[[1]]
+  expect_equal(.dl_header(fetched, "X-API-Key"), "tlb_test_key")
+  expect_equal(fetched$url, .dl_own_url)
+})
+
+test_that("a relative link is resolved against the API and carries the key", {
+  .dl_clock()
+  srv <- .dl_server(stats::setNames(
+    list(.dl_ready_at(paste0(.dl_own_path, "?lid=tok123")), .dl_bytes(200, .dl_link_csv)),
+    c(.dl_link, .dl_own)))
+  tl_download(.dl_dataset(), withr::local_tempfile(fileext = ".csv"), format = "csv")
+  expect_equal(.dl_header(srv$seen(.dl_own)[[1]], "X-API-Key"), "tlb_test_key")
+})
+
+test_that("a link with another scheme or port gets no key", {
+  .dl_clock()
+  for (url in c(paste0("http://api.topolab.nl", .dl_own_path, "?lid=a"),
+                paste0("https://api.topolab.nl:8443", .dl_own_path, "?lid=a"))) {
+    srv <- .dl_server(stats::setNames(
+      list(.dl_ready_at(url), .dl_bytes(200, .dl_link_csv)), c(.dl_link, .dl_own)))
+    tl_download(.dl_dataset(), withr::local_tempfile(fileext = ".csv"), format = "csv")
+    expect_null(.dl_header(srv$seen(.dl_own)[[1]], "X-API-Key"))
+  }
+})
+
+test_that("documents on the API origin carry the key and foreign ones do not", {
+  .dl_clock()
+  doc_path <- paste0("/v1/dataset/", .dl_table, "/exports/documents/columns.json")
+  documents <- list(
+    columns = paste0("https://api.topolab.nl", doc_path, "?tier=standard&month=2026-12"),
+    notices = list(list(name = "licence.txt", url = .dl_signed_url)))
+  srv <- .dl_server(stats::setNames(
+    list(.dl_ready_at(.dl_own_url, documents), .dl_bytes(200, .dl_link_csv),
+         .dl_bytes(200, "{}", "application/json"), .dl_bytes(200, "n", "text/plain")),
+    c(.dl_link, .dl_own, paste("GET", doc_path), .dl_signed)))
+
+  tl_download(.dl_dataset(), withr::local_tempfile(fileext = ".csv"), format = "csv")
+
+  expect_equal(.dl_header(srv$seen(paste("GET", doc_path))[[1]], "X-API-Key"), "tlb_test_key")
+  expect_null(.dl_header(srv$seen(.dl_signed)[[1]], "X-API-Key"))
+})
+
+test_that("a redirect to another host drops the key", {
+  .dl_clock()
+  srv <- .dl_server(stats::setNames(
+    list(.dl_ready_at(.dl_own_url),
+         httr2::response(status_code = 302, headers = list(Location = .dl_signed_url)),
+         .dl_bytes(200, .dl_link_csv)),
+    c(.dl_link, .dl_own, .dl_signed)))
+  path <- withr::local_tempfile(fileext = ".csv")
+
+  tl_download(.dl_dataset(), path, format = "csv")
+
+  expect_equal(.dl_read(path), .dl_link_csv)
+  expect_equal(.dl_header(srv$seen(.dl_own)[[1]], "X-API-Key"), "tlb_test_key")
+  expect_null(.dl_header(srv$seen(.dl_signed)[[1]], "X-API-Key"))
+})
+
+test_that("a refused link is a typed condition with its code and the server's message", {
+  .dl_clock()
+  cases <- list(
+    list(410L, "LINK_EXPIRED", "topolab_validation_error"),
+    list(404L, "LINK_NOT_FOUND", "topolab_not_found_error"),
+    list(403L, "LINK_WRONG_CALLER", "topolab_access_denied_error"),
+    list(403L, "LINK_NOT_CHARGED", "topolab_access_denied_error"))
+  for (case in cases) {
+    .dl_server(stats::setNames(
+      list(.dl_ready_at(.dl_own_url),
+           .dl_json(case[[1]], list(code = case[[2]], message = "Ask for a new link."))),
+      c(.dl_link, .dl_own)))
+    path <- withr::local_tempfile(fileext = ".csv")
+
+    err <- tryCatch(tl_download(.dl_dataset(), path, format = "csv"), error = function(e) e)
+
+    expect_s3_class(err, case[[3]])
+    expect_equal(err$status, case[[1]])
+    expect_equal(err$code, case[[2]])
+    expect_match(conditionMessage(err), "Ask for a new link.", fixed = TRUE)
+    expect_false(file.exists(path))
+  }
+})
+
+test_that("a redirect that leaves the API origin and comes back carries no key on the last hop", {
+  .dl_clock()
+  srv <- .dl_server(list(
+    "POST /v1/dataset/dining_drinking_mcdonalds/exports" = .dl_ready_at(.dl_own_url),
+    "GET /v1/dataset/dining_drinking_mcdonalds/exports/file" = list(
+      httr2::response(status_code = 302, headers = list(Location = .dl_signed_url)),
+      .dl_bytes(200, .dl_link_csv)),
+    "GET /platform-staging-datasets/exports/dining_drinking_mcdonalds/2026-12/standard/20261202T020000Z-a1b2c3d4-w1/dining_drinking_mcdonalds_2026-12.csv" =
+      httr2::response(status_code = 302, headers = list(Location = paste0("https://api.topolab.nl", .dl_own_path, "?back=1")))))
+  path <- withr::local_tempfile(fileext = ".csv")
+
+  tl_download(.dl_dataset(), path, format = "csv")
+
+  hops <- srv$seen(.dl_own)
+  expect_equal(length(hops), 2L)
+  expect_equal(.dl_header(hops[[1]], "X-API-Key"), "tlb_test_key")
+  expect_null(.dl_header(hops[[2]], "X-API-Key"))
 })

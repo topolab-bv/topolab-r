@@ -69,10 +69,19 @@ tl_geojson <- function(dataset) {
 # error response to a condition; `verbosity` is passed to httr2::req_perform()
 # (NULL follows the `httr2_verbosity` option; the signed fetch passes 0 so the
 # signed link's request line is never printed).
-.tl_stream_to_file <- function(req, path, on_error = abort_from_response, verbosity = NULL) {
+.tl_stream_to_file <- function(req, path, on_error = abort_from_response, verbosity = NULL,
+                               redirect = FALSE) {
   tmp <- tempfile(tmpdir = dirname(path), fileext = ".part")
   on.exit(if (file.exists(tmp)) unlink(tmp), add = TRUE)
   resp <- httr2::req_perform(req, path = tmp, verbosity = verbosity)
+  # With `redirect`, a 3xx that names a Location is not followed here: it is
+  # returned as list(redirect = <absolute url>) for the caller to follow.
+  if (redirect && httr2::resp_status(resp) %in% c(301L, 302L, 303L, 307L, 308L)) {
+    location <- tryCatch(httr2::resp_header(resp, "Location"), error = function(e) NULL)
+    if (is.character(location) && length(location) == 1L && nzchar(location)) {
+      return(list(redirect = httr2::url_modify_relative(req$url, location)))
+    }
+  }
   if (httr2::resp_status(resp) >= 400) on_error(resp)
   # A response whose body httr2 kept in memory (a mocked response) has written
   # nothing to `tmp`; write it, so the destination always holds the body.
@@ -86,8 +95,9 @@ tl_geojson <- function(dataset) {
 #' Download a dataset export to disk
 #'
 #' Writes the current month's file. It asks the link route
-#' (`POST /v1/dataset/:table/exports`) for a signed link to the file and
-#' fetches it with a plain request that sends no API key. While the file is
+#' (`POST /v1/dataset/:table/exports`) for a download link to the file and
+#' fetches it with your API key, only when the link is on the API's own origin
+#' (any other host, or a hop after leaving that origin, gets no key). While the file is
 #' being prepared it waits the `retryAfterSeconds` the server names (at least 1
 #' second, 5 when it names none) and asks again, for at most 30 minutes, then
 #' raises a `topolab_server_error` with `code` `"FILE_PREPARING"`. A server
@@ -362,8 +372,8 @@ tl_archives <- function(dataset) {
 #' months that have not started both answer 404 and are deliberately
 #' indistinguishable, so the response never reveals an archive you cannot access.
 #'
-#' The zip comes through the link route, like [tl_download()]: a signed link
-#' fetched without the API key, waiting while the file is prepared, and today's
+#' The zip comes through the link route, like [tl_download()]: a download link
+#' fetched with the API key on the API's own origin only, waiting while the file is prepared, and today's
 #' `GET .../archives/:month/:format` on a server without the link route.
 #'
 #' @param dataset A `topolab_dataset`.

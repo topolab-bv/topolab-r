@@ -1,8 +1,11 @@
 # Downloads through the link route, with a per-call fallback to the old routes.
 #
-# POST /v1/dataset/{table}/exports answers 200 with a short-lived signed URL to
-# a ready file, or 202 while the file is being prepared. The signed URL is
-# fetched with a plain httr2::request(url) that sends no API key.
+# POST /v1/dataset/{table}/exports answers 200 with a short-lived link to a
+# ready file, or 202 while the file is being prepared. The link is a URL on the
+# API itself, fetched with the same X-API-Key header, and only when the link's
+# origin equals the client's base URL origin: a link to any other host, or a
+# redirect to one, never gets the key. A refused link is raised with its code
+# (LINK_WRONG_CALLER, LINK_NOT_CHARGED, LINK_NOT_FOUND, LINK_EXPIRED).
 #
 # A server without the link route answers it with 404 (or 405). The call then
 # goes to the old route (GET .../files/{format} or
@@ -23,14 +26,30 @@
 .tl_sleep <- function(seconds) Sys.sleep(seconds)
 .tl_now <- function() as.numeric(Sys.time())
 
-# The signed link as a request: a plain httr2::request(url) with no header of
-# ours (the link carries its own authorisation, so the API key never reaches
-# the storage host), and the same timeout and retries as every other request.
-.tl_signed_req <- function(client, url) {
+# The scheme, host and port of a URL; the port defaults by scheme.
+.tl_origin <- function(url) {
+  u <- httr2::url_parse(url)
+  port <- u$port
+  if (is.null(port) || is.na(port)) port <- if (identical(tolower(u$scheme), "http")) 80L else 443L
+  paste0(tolower(u$scheme), "://", tolower(u$hostname), ":", port)
+}
+
+.tl_same_origin <- function(client, url) identical(.tl_origin(url), .tl_origin(client$base_url))
+
+# The link as a request. The API key and Accept are added only when the link is
+# on the API's own origin, so the key never reaches another host. Redirects are
+# not followed by libcurl (the caller follows them, hop by hop, with this same
+# rule). Same timeout and retries as every other request.
+.tl_signed_req <- function(client, url, allow_key = TRUE) {
   if (!grepl("^https?://", url)) {
     url <- paste0(sub("/+$", "", client$base_url), "/", sub("^/+", "", url))
   }
   req <- httr2::request(url)
+  if (allow_key && .tl_same_origin(client, url)) {
+    req <- httr2::req_headers(req, `X-API-Key` = client$api_key)
+  }
+  req <- httr2::req_user_agent(req, .tl_user_agent())
+  req <- httr2::req_options(req, followlocation = FALSE)
   req <- httr2::req_timeout(req, client$timeout)
   req <- httr2::req_retry(
     req,
@@ -142,12 +161,28 @@
   out
 }
 
-# Fetch one signed link to `path` without the API key (the file, or a document).
+# Fetch one link to `path` (the file, or a document). The API key goes only to
+# requests on the API's own origin, redirect hops included. An error answer from
+# the API itself keeps its message and code; another host's body is not repeated.
 .tl_fetch_signed <- function(client, url, path) {
-  req <- .tl_signed_req(client, url)
-  tryCatch(
-    .tl_stream_to_file(req, path, on_error = .tl_abort_signed_link, verbosity = 0L),
-    httr2_failure = function(e) .tl_abort_signed_link_failure(e, req$url))
+  # Once a hop has left the API's origin the key is never sent again, even if a
+  # later hop comes back to it (a foreign host could otherwise bounce the
+  # request onto the API with the key attached).
+  left <- FALSE
+  for (hop in 0:5) {
+    req <- .tl_signed_req(client, url, allow_key = !left)
+    own <- !left && .tl_same_origin(client, req$url)
+    if (!own) left <- TRUE
+    got <- tryCatch(
+      .tl_stream_to_file(req, path,
+                         on_error = if (own) abort_from_response else .tl_abort_signed_link,
+                         verbosity = 0L, redirect = TRUE),
+      httr2_failure = function(e) .tl_abort_signed_link_failure(e, req$url))
+    if (!is.list(got)) return(invisible(path))
+    url <- got$redirect
+  }
+  stop(topolab_error("Too many redirects while fetching the file from its link.",
+                     class = "topolab_connection_error"))
 }
 
 .tl_link_still_preparing <- function(answer) {

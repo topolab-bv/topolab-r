@@ -18,8 +18,9 @@ The path, invisibly.
 }
 \description{
 Writes the current month's file. It asks the link route
-(`POST /v1/dataset/:table/exports`) for a signed link to the file and
-fetches it with a plain request that sends no API key. While the file is
+(`POST /v1/dataset/:table/exports`) for a download link to the file and
+fetches it with your API key, only when the link is on the API's own origin
+(any other host, or a hop after leaving that origin, gets no key). While the file is
 being prepared it waits the `retryAfterSeconds` the server names (at least 1
 second, 5 when it names none) and asks again, for at most 30 minutes, then
 raises a `topolab_server_error` with `code` `"FILE_PREPARING"`. A server

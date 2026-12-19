@@ -1,5 +1,15 @@
 # topolab (development version)
 
+* **Download links need your API key.** The links `tl_download()` and
+  `tl_archive()` follow (the file and its documents) are now URLs on the API,
+  no longer signed storage URLs. They are fetched with the client's
+  `X-API-Key`, only when the link's origin equals the `base_url` origin. A link
+  to another host never gets the key, and redirects are followed by hand: once
+  a hop has left the API's origin no later hop carries the key, even one back
+  on the API's origin. A refused link raises a condition whose `$code` is
+  `LINK_WRONG_CALLER`, `LINK_NOT_CHARGED`, `LINK_NOT_FOUND` or `LINK_EXPIRED`.
+  Links expire after 10 minutes. Patch release.
+
 * **Breaking: coordinate rows are flat.** `tl_coordinates()` follows the API's
   new row: each row is the free sample's row for your tier plus the record's
   `id`, with the dataset's columns on the row itself (`row$city`, was

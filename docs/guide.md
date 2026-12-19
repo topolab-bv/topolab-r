@@ -177,12 +177,16 @@ so an interrupted transfer never leaves a truncated file at the destination.
 
 ## How `tl_download()` and `tl_archive()` fetch a file
 
-Both ask the link route, `POST /v1/dataset/{table}/exports`, for a signed link
+Both ask the link route, `POST /v1/dataset/{table}/exports`, for a download link
 to the file: `tl_download()` asks for the current month's file as it is
 (`list(format = ..., bundle = "file")`), `tl_archive()` for one month's zip
 (`list(format = ..., month = ..., bundle = "zip")`). The link is valid for 10
-minutes and is fetched with a plain `httr2::request(url)` that sends no API
-key, so the key never reaches the storage host.
+minutes and is a URL on the API itself, so it is fetched with your API key.
+The key is sent only when the link's origin equals the client's `base_url`
+origin; a link to any other host gets no key, and neither does any later hop
+once a redirect has left the API's origin. A refused link raises a condition
+whose `$code` is `LINK_WRONG_CALLER`, `LINK_NOT_CHARGED` (403), `LINK_NOT_FOUND`
+(404) or `LINK_EXPIRED` (410); ask again for a new link.
 
 - **Ready (200):** the file is fetched from the link and written to `path`.
   `tl_download()` also writes the build's documents beside it, fetched the same

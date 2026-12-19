@@ -35,7 +35,7 @@ server's 400. A well-formed month with no archive available is a
 months that have not started both answer 404 and are deliberately
 indistinguishable, so the response never reveals an archive you cannot access.
 
-The zip comes through the link route, like [tl_download()]: a signed link
-fetched without the API key, waiting while the file is prepared, and today's
+The zip comes through the link route, like [tl_download()]: a download link
+fetched with the API key on the API's own origin only, waiting while the file is prepared, and today's
 `GET .../archives/:month/:format` on a server without the link route.
 }

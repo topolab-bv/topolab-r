@@ -117,8 +117,9 @@ tl_items_all(ds, page_size = 500)                 # auto-paginate everything
 as_sf(ds)                                         # materialize as an sf object
 ```
 
-`tl_download()` and `tl_archive()` fetch the file through a 10-minute signed
-link that is requested with your key and fetched without it. On a server
+`tl_download()` and `tl_archive()` fetch the file through a download link that
+expires after 10 minutes. The link is opened with your API key, and only when it
+points at the API's own host. On a server
 without the link route they use the old routes, decided on every call. See
 [the guide](docs/guide.md#how-tl_download-and-tl_archive-fetch-a-file).
 
